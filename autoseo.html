@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SEO Flow | AI 全自动工作流</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #e2e8f0; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .step-active { border-left: 4px solid #38bdf8; background: rgba(56, 189, 248, 0.1); }
+        .step-inactive { border-left: 4px solid transparent; opacity: 0.6; }
+        .step-inactive:hover { opacity: 1; background: rgba(255,255,255,0.05); }
+        
+        /* Markdown Render Styles */
+        .prose h1, .prose h2, .prose h3 { color: #e2e8f0; font-weight: 700; margin-top: 1.2em; margin-bottom: 0.6em; }
+        .prose p { margin-bottom: 0.8em; line-height: 1.6; color: #cbd5e1; }
+        .prose ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 1em; }
+        .prose strong { color: #38bdf8; }
+        .prose blockquote { border-left: 4px solid #334155; padding-left: 1em; color: #94a3b8; font-style: italic; }
+        .prose table { width: 100%; border-collapse: collapse; margin-bottom: 1em; font-size: 0.9em; border: 1px solid #334155; }
+        .prose th, .prose td { border: 1px solid #334155; padding: 10px; text-align: left; vertical-align: top; }
+        .prose th { background-color: #1e293b; color: #fff; }
+
+        .fade-in { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        .loading-spinner { border: 3px solid rgba(255,255,255,0.1); border-left-color: #38bdf8; border-radius: 50%; width: 20px; height: 20px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    </style>
+</head>
+<body x-data="seoApp()" class="h-screen overflow-hidden flex flex-col">
+
+    <nav class="shrink-0 z-50 glass border-b border-slate-700 h-14 flex items-center justify-between px-6">
+        <div class="flex items-center gap-3">
+            <div class="w-7 h-7 bg-gradient-to-br from-sky-500 to-indigo-600 rounded flex items-center justify-center font-bold text-white text-sm">AI</div>
+            <div class="flex flex-col">
+                <h1 class="font-bold text-base tracking-wide text-slate-200 leading-none">SEO Flow</h1>
+                <span class="text-[10px] text-sky-400/80 font-mono mt-0.5" x-text="'Model: ' + selectedModel"></span>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <button @click="showSettings = true" class="text-slate-400 hover:text-white transition flex items-center gap-2 bg-slate-800/50 px-3 py-1.5 rounded border border-slate-700/50 hover:border-sky-500/50">
+                <span class="text-xs" x-text="apiKey ? '✅ API Ready' : '⚙️ Set API Key'"></span>
+            </button>
+            <div class="flex items-center gap-2 bg-slate-800/50 px-3 py-1 rounded-full border border-slate-700/50">
+                <span class="w-2 h-2 rounded-full" :class="timerRunning ? 'bg-green-500 animate-pulse' : 'bg-slate-500'"></span>
+                <span class="text-sm font-mono text-sky-400" x-text="formatTime(timer)"></span>
+            </div>
+        </div>
+    </nav>
+
+    <div x-show="showSettings" x-transition.opacity class="fixed inset-0 bg-black/90 z-[100] flex items-center justify-center backdrop-blur-sm" style="display: none;">
+        <div class="bg-slate-900 rounded-xl border border-slate-700 w-[500px] shadow-2xl p-6" @click.away="showSettings = false">
+            <h3 class="text-xl font-bold text-white mb-4">配置设置</h3>
+            <label class="block text-xs font-bold text-sky-500 uppercase mb-2">Gemini API Key</label>
+            <input type="password" x-model="apiKey" class="w-full bg-slate-950 border border-slate-700 rounded px-4 py-3 text-white text-sm mb-4 focus:border-sky-500 focus:outline-none">
+            <label class="block text-xs font-bold text-sky-500 uppercase mb-2">Model</label>
+            <select x-model="selectedModel" class="w-full bg-slate-950 border border-slate-700 rounded px-4 py-3 text-white text-sm mb-6">
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash (推荐)</option>
+                <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+            </select>
+            <button @click="saveSettings()" class="w-full bg-sky-600 hover:bg-sky-500 text-white py-2 rounded font-medium">保存配置</button>
+        </div>
+    </div>
+
+    <main class="flex-1 grid grid-cols-12 gap-0 min-h-0">
+        
+        <aside class="col-span-2 border-r border-slate-800 flex flex-col overflow-y-auto bg-slate-900/50">
+            <template x-for="(step, index) in steps" :key="index">
+                <div @click="goToStep(index)" 
+                     :class="currentStep === index ? 'step-active bg-slate-800' : 'step-inactive'"
+                     class="cursor-pointer p-4 border-b border-slate-800/50 transition-all duration-200 group">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500" x-text="'STEP ' + (index + 1)"></span>
+                    </div>
+                    <h3 class="font-medium text-sm text-slate-300 group-hover:text-white leading-tight" x-text="step.title"></h3>
+                </div>
+            </template>
+        </aside>
+
+        <section class="col-span-7 flex flex-col overflow-y-auto bg-[#0f172a] px-8 py-8 relative">
+            
+            <div class="mb-6">
+                <h2 class="text-3xl font-bold text-white mb-2" x-text="steps[currentStep].title"></h2>
+                <p class="text-slate-400 text-sm" x-text="steps[currentStep].desc"></p>
+            </div>
+
+            <div class="mb-6" x-show="currentStep === 0">
+                <label class="block text-xs font-bold text-sky-500 uppercase mb-2">目标关键词</label>
+                <div class="flex gap-2">
+                    <input type="text" x-model="userInput" placeholder="例如: how to use notion for study..." 
+                           @keydown.enter="runAI()"
+                           class="flex-1 bg-slate-800 border border-slate-600 rounded-lg px-4 py-3 text-white text-sm focus:border-sky-500 focus:outline-none shadow-inner">
+                    <button @click="runAI()" :disabled="isLoading" 
+                            class="bg-sky-600 hover:bg-sky-500 text-white px-6 rounded-lg font-bold flex items-center gap-2 disabled:opacity-50">
+                        <span x-show="!isLoading">✨ 开始分析</span>
+                        <div x-show="isLoading" class="loading-spinner"></div>
+                    </button>
+                </div>
+            </div>
+
+            <div class="mb-6" x-show="currentStep > 0 && currentStep < 4">
+                 <button @click="runAI()" :disabled="isLoading" 
+                            class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-400 py-4 rounded-lg font-bold flex items-center justify-center gap-2 transition shadow-lg hover:shadow-sky-900/20">
+                        <span x-show="!isLoading" x-text="steps[currentStep].actionButtonText || '⚡ 生成内容'"></span>
+                        <div x-show="isLoading" class="loading-spinner"></div>
+                </button>
+            </div>
+
+            <div x-show="currentStep === 1 && generatedTitles.length > 0" class="mb-6 grid gap-3 fade-in">
+                <p class="text-xs text-slate-400 mb-2">👇 点击下方卡片，自动填入右侧：</p>
+                <template x-for="(item, idx) in generatedTitles" :key="idx">
+                    <div @click="strategy.title = item; copyToRightSuccess = true; setTimeout(()=>copyToRightSuccess=false, 2000)" 
+                         class="bg-slate-800/50 hover:bg-sky-900/30 border border-slate-700 hover:border-sky-500 p-4 rounded-lg cursor-pointer transition group relative">
+                        <div class="flex items-start gap-3">
+                            <div class="bg-slate-700 text-slate-300 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold group-hover:bg-sky-500 group-hover:text-white transition" x-text="idx+1"></div>
+                            <div class="flex-1">
+                                <p class="text-slate-200 font-medium text-sm" x-text="item"></p>
+                            </div>
+                        </div>
+                        <div x-show="strategy.title === item" class="absolute top-2 right-2 text-emerald-400">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <div x-show="!isLoading && (currentContent || generatedArticle)" 
+                 class="flex-1 min-h-[300px] bg-slate-900/50 rounded-xl border border-slate-800 p-6 relative flex flex-col fade-in">
+                
+                <div class="flex justify-between items-center mb-4 pb-4 border-b border-slate-800">
+                    <h4 class="text-xs font-bold text-slate-500 uppercase">AI 输出结果</h4>
+                    <div class="flex gap-2">
+                        <button @click="downloadMarkdown()" class="text-xs flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded transition border border-slate-700 group">
+                            <svg class="w-3 h-3 text-slate-400 group-hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                            <span x-text="generatedArticle ? '下载完整文章 (.md)' : '下载当前内容'"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="prose prose-invert max-w-none text-sm flex-1 overflow-y-auto custom-scrollbar" x-html="parsedContent()"></div>
+            </div>
+            
+            <div x-show="isLoading" class="flex-1 flex items-center justify-center min-h-[300px] bg-slate-900/30 rounded-xl border border-slate-800 border-dashed">
+                <div class="text-center">
+                    <div class="loading-spinner mx-auto mb-4 w-8 h-8 border-4"></div>
+                    <p class="text-slate-400 text-sm animate-pulse">AI 正在思考中...</p>
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-between items-center">
+                <button @click="prevStep()" :disabled="currentStep === 0" class="text-slate-400 text-sm hover:text-white px-4">← 上一步</button>
+                <button @click="nextStep()" :disabled="currentStep === steps.length - 1" class="bg-sky-600 hover:bg-sky-500 text-white text-sm px-6 py-2 rounded font-medium shadow-lg shadow-sky-900/20 transition">
+                    下一步：<span x-text="steps[currentStep + 1]?.title || '完成'"></span> →
+                </button>
+            </div>
+        </section>
+
+        <aside class="col-span-3 border-l border-slate-800 bg-[#0b1120] flex flex-col h-full">
+            <div class="p-4 border-b border-slate-800 bg-slate-900 flex justify-between items-center">
+                <h4 class="text-xs font-bold text-sky-400 uppercase flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                    作战地图 (Strategy)
+                </h4>
+                <span class="text-[10px] text-slate-500 bg-slate-800 px-2 py-0.5 rounded">AI 将读取此处数据</span>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-4 space-y-5">
+                
+                <div class="space-y-1">
+                    <div class="flex justify-between">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase">1. 目标关键词</label>
+                    </div>
+                    <input x-model="strategy.keyword" placeholder="Step 1 自动同步..." class="w-full bg-slate-900/50 border border-slate-700 rounded px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none font-mono">
+                </div>
+
+                <div class="space-y-1 group">
+                    <div class="flex justify-between">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase group-hover:text-sky-400 transition">2. 差异化角度 (Gap)</label>
+                    </div>
+                    <textarea x-model="strategy.angle" placeholder="从左侧复制 Content Gap..." class="w-full bg-slate-900/50 border border-slate-700 rounded p-3 text-xs text-slate-300 focus:border-sky-500 focus:outline-none h-24 resize-none leading-relaxed"></textarea>
+                </div>
+
+                <div class="space-y-1 group">
+                    <div class="flex justify-between">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase group-hover:text-sky-400 transition">3. 选定标题</label>
+                        <span x-show="copyToRightSuccess" class="text-[10px] text-emerald-400 animate-pulse">已填入!</span>
+                    </div>
+                    <textarea x-model="strategy.title" placeholder="点击左侧卡片自动填入..." class="w-full bg-slate-900/50 border border-slate-700 rounded p-3 text-xs text-slate-300 focus:border-sky-500 focus:outline-none h-20 resize-none font-medium text-white"></textarea>
+                </div>
+
+                <div class="space-y-1 group">
+                    <div class="flex justify-between">
+                        <label class="text-[10px] font-bold text-slate-500 uppercase group-hover:text-sky-400 transition">4. 转化埋点 (可选)</label>
+                    </div>
+                    <textarea x-model="strategy.hooks" placeholder="产品植入位置..." class="w-full bg-slate-900/50 border border-slate-700 rounded p-3 text-xs text-slate-300 focus:border-sky-500 focus:outline-none h-20 resize-none"></textarea>
+                </div>
+
+            </div>
+        </aside>
+
+    </main>
+
+    <script>
+        function seoApp() {
+            return {
+                apiKey: localStorage.getItem('GEMINI_API_KEY') || '',
+                selectedModel: localStorage.getItem('GEMINI_MODEL') || 'gemini-2.5-flash',
+                showSettings: false,
+                currentStep: 0,
+                timer: 15 * 60,
+                timerRunning: false,
+                timerInterval: null,
+                isLoading: false,
+                userInput: '', 
+                currentContent: '',
+                generatedTitles: [],
+                copyToRightSuccess: false,
+                
+                // 核心修复：新增变量存储生成的文章
+                generatedArticle: '',
+                
+                strategy: { keyword: '', angle: '', title: '', hooks: '' },
+
+                steps: [
+                    {
+                        title: "1. 寻找内容缺口",
+                        desc: "分析关键词，找出竞争对手没讲清楚的地方。",
+                        actionButtonText: "开始分析",
+                        promptTemplate: (keyword) => `Act as an SEO expert. Analyze keyword "${keyword}". Identify 3 Content Gaps. Format as Markdown table: 'Common Angle' vs 'Missing Perspective'.`
+                    },
+                    {
+                        title: "2. 智能标题生成",
+                        desc: "基于你选择的角度，生成高转化率标题。",
+                        actionButtonText: "⚡ 基于右侧【角度】生成标题",
+                        promptTemplate: (data) => `Keyword: "${data.keyword}". Angle: "${data.angle}". Generate 5 viral titles. Return JSON array: ["Title 1", "Title 2"]`
+                    },
+                    {
+                        title: "3. 骨架大纲",
+                        desc: "生成文章结构。",
+                        actionButtonText: "📄 生成文章大纲",
+                        promptTemplate: (data) => `Create outline for: "${data.title}". Audience Pain Point: "${data.angle}". Use Hook-Problem-Solution-Proof-Conclusion. Mark [VISUAL NEEDED].`
+                    },
+                    {
+                         title: "4. AI 全文写作",
+                         desc: "AI 撰写初稿。",
+                         actionButtonText: "✍️ 启动 AI 撰稿人 (写全文)",
+                         promptTemplate: (data) => `Write a 1500-word blog post. Title: ${data.title}. Angle: ${data.angle}. Hooks: ${data.hooks}. Use Markdown.`
+                    },
+                    {
+                        title: "5. 导出与发布",
+                        desc: "最后检查与导出。",
+                        // 注意：Step 5 不需要 AI 生成，它只是展示已生成的内容
+                        content: "" 
+                    }
+                ],
+
+                init() {
+                    this.setPlaceholder();
+                    if(!this.apiKey) setTimeout(() => this.showSettings = true, 1000);
+                    this.$watch('userInput', (val) => { if(this.currentStep === 0) this.strategy.keyword = val; });
+                },
+
+                saveSettings() {
+                    if(this.apiKey) {
+                        localStorage.setItem('GEMINI_API_KEY', this.apiKey);
+                        localStorage.setItem('GEMINI_MODEL', this.selectedModel);
+                        this.showSettings = false;
+                    }
+                },
+
+                parsedContent() { 
+                    // 优先显示当前步骤生成的内容，如果是 Step 5，则显示存档的文章
+                    if (this.currentStep === 4 && this.generatedArticle) {
+                        return marked.parse(this.generatedArticle);
+                    }
+                    return marked.parse(this.currentContent || ''); 
+                },
+
+                goToStep(index) {
+                    this.currentStep = index;
+                    this.resetTimer(this.steps[index].time || 10);
+                    this.generatedTitles = []; 
+                    this.setPlaceholder();
+                },
+
+                nextStep() { if (this.currentStep < this.steps.length - 1) this.goToStep(this.currentStep + 1); },
+                prevStep() { if (this.currentStep > 0) this.goToStep(this.currentStep - 1); },
+
+                setPlaceholder() {
+                    if (this.currentStep === 4) {
+                        // Step 5 特殊处理：如果不为空，什么都不做，依靠 parsedContent 显示文章
+                        if (!this.generatedArticle) {
+                            this.currentContent = "⚠️ 尚未生成文章。请返回 Step 4 点击生成。";
+                        }
+                    } else {
+                        this.currentContent = this.steps[this.currentStep].content || "";
+                    }
+                },
+
+                async runAI() {
+                    if (!this.apiKey) { this.showSettings = true; return; }
+                    
+                    let promptInput = this.userInput;
+                    if (this.currentStep === 1) { 
+                        if (!this.strategy.angle) { alert("⚠️ 请先在右侧填入 '差异化角度'！"); return; }
+                        promptInput = this.strategy;
+                    }
+                    if (this.currentStep === 2 || this.currentStep === 3) {
+                        if (!this.strategy.title) { alert("⚠️ 请先在右侧填入 '选定标题'！"); return; }
+                        promptInput = this.strategy;
+                    }
+
+                    this.isLoading = true;
+                    this.currentContent = ""; 
+                    this.generatedTitles = []; 
+
+                    const prompt = this.steps[this.currentStep].promptTemplate(promptInput);
+                    
+                    try {
+                        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${this.selectedModel}:generateContent?key=${this.apiKey}`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                        });
+                        const data = await response.json();
+                        if (data.error) throw new Error(data.error.message);
+                        
+                        let aiText = data.candidates[0].content.parts[0].text;
+
+                        // 核心修复：如果是在 Step 4 (索引3)，则保存文章到变量
+                        if (this.currentStep === 3) {
+                            this.generatedArticle = aiText;
+                        }
+
+                        if (this.currentStep === 1) {
+                            try {
+                                const jsonStr = aiText.replace(/```json/g, '').replace(/```/g, '').trim();
+                                const titles = JSON.parse(jsonStr);
+                                if (Array.isArray(titles)) {
+                                    this.generatedTitles = titles;
+                                    this.currentContent = ""; 
+                                } else { this.currentContent = aiText; }
+                            } catch (e) { this.currentContent = aiText; }
+                        } else {
+                            this.currentContent = aiText;
+                        }
+
+                    } catch (error) {
+                        alert("AI Error: " + error.message);
+                    } finally {
+                        this.isLoading = false;
+                    }
+                },
+                
+                downloadMarkdown() {
+                    // 核心修复：优先下载存档的文章
+                    const contentToDownload = this.generatedArticle || this.currentContent;
+                    if (!contentToDownload) { alert("没有可下载的内容"); return; }
+
+                    const blob = new Blob([contentToDownload], { type: 'text/markdown' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${this.strategy.keyword.replace(/\s+/g, '-')}-draft.md`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                },
+
+                toggleTimer() { /* ... */ },
+                resetTimer(m) { this.timer = m * 60; this.timerRunning = false; clearInterval(this.timerInterval); },
+                formatTime(s) { return `${Math.floor(s/60).toString().padStart(2,'0')}:${(s%60).toString().padStart(2,'0')}`; }
+            }
+        }
+    </script>
+</body>
+</html>
